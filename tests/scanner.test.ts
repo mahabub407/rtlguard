@@ -201,6 +201,49 @@ describe('scanner integration', () => {
     }
   );
 
+  it.each(['page.liquid', 'sections/hero.liquid'])(
+    'reports only static Liquid classes at their original locations in %s',
+    (file) => {
+      const root = makeTempDir('rtlguard-liquid-');
+      const line = '{%- if section.settings.show -%}<div class="ml-4 text-left">{{ section.settings.title }}</div>{%- endif -%}';
+      const template = [
+        '{% comment %}',
+        '<div class="mr-1" />',
+        '{% endcomment %}',
+        line,
+        '<div class="ml-2 {{ extra }} pr-4" />',
+        '<div class="pr-8 {% if active %}font-bold{% endif %}" />',
+        '<div class="ms-4 ps-2" />',
+      ].join('\r\n');
+      const path = join(root, file);
+      mkdirSync(join(path, '..'), { recursive: true });
+      writeFileSync(path, template, 'utf8');
+
+      const result = scanProject({ rootDir: root });
+      expect(result.filesScanned).toBe(1);
+      const expected = [['ml-4', 'ms-4'], ['text-left', 'text-start']] as const;
+      expect(result.diagnostics.map((d) => [d.file, d.line, d.column, d.message, d.suggestion])).toEqual(
+        expected.map(([token, logical]) => [
+          file, 4, line.indexOf(token) + 1,
+          `Physical Tailwind utility "${token}" does not flip automatically in RTL.`,
+          `Replace "${token}" with logical utility "${logical}".`,
+        ])
+      );
+      expect(readFileSync(path, 'utf8')).toBe(template);
+    }
+  );
+
+  it('reads {# in a Liquid template as plain text', () => {
+    const root = makeTempDir('rtlguard-liquid-hash-');
+    const line = '<p>Tag posts with {#news</p><div class="pl-2" />';
+    writeFileSync(join(root, 'page.liquid'), line, 'utf8');
+
+    const result = scanProject({ rootDir: root });
+    expect(result.diagnostics.map((d) => [d.line, d.column, d.suggestion])).toEqual([
+      [1, line.indexOf('pl-2') + 1, 'Replace "pl-2" with logical utility "ps-2".'],
+    ]);
+  });
+
   it('reports only static Handlebars classes at their original locations', () => {
     const root = makeTempDir('rtlguard-hbs-');
     const line = '{{helper "title"}} {{{html}}} <div class="ml-4 pl-2 left-0 text-left" />';
