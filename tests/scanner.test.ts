@@ -233,6 +233,48 @@ describe('scanner integration', () => {
     }
   );
 
+  it.each(['index.ejs', 'views/partials/header.ejs'])(
+    'reports only static EJS classes at their original locations in %s',
+    (file) => {
+      const root = makeTempDir('rtlguard-ejs-');
+      const line = '<% if (user) { -%><div class="ml-4 text-left"><%= user.name %></div><% } _%>';
+      const template = [
+        '<%# <div class="mr-1" /> %>',
+        line,
+        '<div class="ml-2 <%= extra %> pr-4" />',
+        '<div class="pr-8 <%- raw %>" />',
+        '<div class="pl-2 <% if (active) { %>font-bold<% } %>" />',
+        '<div class="ms-4 ps-2" />',
+      ].join('\r\n');
+      const path = join(root, file);
+      mkdirSync(join(path, '..'), { recursive: true });
+      writeFileSync(path, template, 'utf8');
+
+      const result = scanProject({ rootDir: root });
+      expect(result.filesScanned).toBe(1);
+      const expected = [['ml-4', 'ms-4'], ['text-left', 'text-start']] as const;
+      expect(result.diagnostics.map((d) => [d.file, d.line, d.column, d.message, d.suggestion])).toEqual(
+        expected.map(([token, logical]) => [
+          file, 2, line.indexOf(token) + 1,
+          `Physical Tailwind utility "${token}" does not flip automatically in RTL.`,
+          `Replace "${token}" with logical utility "${logical}".`,
+        ])
+      );
+      expect(readFileSync(path, 'utf8')).toBe(template);
+    }
+  );
+
+  it('reads <%% in an EJS template as literal text', () => {
+    const root = makeTempDir('rtlguard-ejs-literal-');
+    const line = '<p>Write <%% to print a tag</p><div class="pl-2" />';
+    writeFileSync(join(root, 'page.ejs'), line, 'utf8');
+
+    const result = scanProject({ rootDir: root });
+    expect(result.diagnostics.map((d) => [d.line, d.column, d.suggestion])).toEqual([
+      [1, line.indexOf('pl-2') + 1, 'Replace "pl-2" with logical utility "ps-2".'],
+    ]);
+  });
+
   it('reads {# in a Liquid template as plain text', () => {
     const root = makeTempDir('rtlguard-liquid-hash-');
     const line = '<p>Tag posts with {#news</p><div class="pl-2" />';

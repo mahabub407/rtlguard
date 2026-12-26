@@ -319,6 +319,13 @@ function maskErbCode(content: string): string {
   return content.replace(/<%[\s\S]*?(?:%>|$)/g, (block) => '\0'.repeat(block.length));
 }
 
+function maskEjs(content: string): string {
+  // EJS tags (<% %>, <%= %>, <%- %>, <%# %>, closed by %>, -%> or _%>) are masked
+  // with a marker so a class attribute that holds one is skipped as a whole.
+  // <%% writes a literal "<%" and opens no tag.
+  return content.replace(/<%(?!%)[\s\S]*?(?:%>|$)/g, (block) => '\0'.repeat(block.length));
+}
+
 function maskHandlebars(content: string): string {
   // Match long comments first: they can contain other Handlebars expressions.
   // Keep a marker so a dynamic class attribute can be skipped as a whole.
@@ -382,10 +389,11 @@ function maskLiquid(content: string): string {
   return maskTwigLike(comments, false);
 }
 
-function extractTemplateClassSegments(content: string, framework: 'svelte' | 'astro' | 'erb' | 'hbs' | 'twig-like' | 'liquid'): ClassSegment[] {
+function extractTemplateClassSegments(content: string, framework: 'svelte' | 'astro' | 'erb' | 'ejs' | 'hbs' | 'twig-like' | 'liquid'): ClassSegment[] {
   const segments: ClassSegment[] = [];
   const template = framework === 'astro' ? maskAstroFrontmatter(content)
     : framework === 'erb' ? maskErbCode(content)
+    : framework === 'ejs' ? maskEjs(content)
     : framework === 'hbs' ? maskHandlebars(content)
     : framework === 'twig-like' ? maskTwigLike(content)
     : framework === 'liquid' ? maskLiquid(content) : content;
@@ -393,7 +401,7 @@ function extractTemplateClassSegments(content: string, framework: 'svelte' | 'as
     /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
     (block) => ' '.repeat(block.length)
   );
-  const masked = framework === 'erb' || framework === 'hbs' || framework === 'twig-like' || framework === 'liquid'
+  const masked = framework === 'erb' || framework === 'ejs' || framework === 'hbs' || framework === 'twig-like' || framework === 'liquid'
     ? markup
     : maskTemplateExpressions(markup, framework);
   const tags = /<[A-Za-z][\w:.-]*(?:[^>"']|"[^"]*"|'[^']*')*>/g;
@@ -413,8 +421,8 @@ function extractTemplateClassSegments(content: string, framework: 'svelte' | 'as
       } else if (name === 'class') {
         const value = attr[3] ?? attr[4] ?? attr[5];
         if (value === undefined) continue;
-        if ((framework === 'hbs' || framework === 'twig-like' || framework === 'liquid') && value.includes('\0')) continue;
-        // Astro, ERB, Handlebars, Twig, Nunjucks, Jinja2 and Liquid only support quoted class attributes here;
+        if ((framework === 'ejs' || framework === 'hbs' || framework === 'twig-like' || framework === 'liquid') && value.includes('\0')) continue;
+        // Astro, ERB, EJS, Handlebars, Twig, Nunjucks, Jinja2 and Liquid only support quoted class attributes here;
         // Svelte also checks unquoted values.
         if (framework === 'svelte' ? value.includes('{') : !attr[2]) continue;
         const offset = attrOffset + attr[0].length - value.length - (attr[2] ? 1 : 0);
@@ -492,13 +500,15 @@ export function checkLogicalTailwind(
         ? extractTemplateClassSegments(content, 'astro')
         : lower.endsWith('.erb')
           ? extractTemplateClassSegments(content, 'erb')
-          : lower.endsWith('.hbs')
-            ? extractTemplateClassSegments(content, 'hbs')
-            : /\.(?:twig|njk|jinja|j2)$/.test(lower)
-              ? extractTemplateClassSegments(content, 'twig-like')
-              : lower.endsWith('.liquid')
-                ? extractTemplateClassSegments(content, 'liquid')
-                : extractClassSegments(content);
+          : lower.endsWith('.ejs')
+            ? extractTemplateClassSegments(content, 'ejs')
+            : lower.endsWith('.hbs')
+              ? extractTemplateClassSegments(content, 'hbs')
+              : /\.(?:twig|njk|jinja|j2)$/.test(lower)
+                ? extractTemplateClassSegments(content, 'twig-like')
+                : lower.endsWith('.liquid')
+                  ? extractTemplateClassSegments(content, 'liquid')
+                  : extractClassSegments(content);
 
   for (const seg of segments) {
     const segmentTokens = new Set(seg.value.match(/\S+/g) ?? []);
