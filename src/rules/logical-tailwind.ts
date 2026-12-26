@@ -326,11 +326,12 @@ function maskHandlebars(content: string): string {
     (block) => '\0'.repeat(block.length));
 }
 
-function maskTwigLike(content: string): string {
+function maskTwigLike(content: string, hashComments = true): string {
   // Twig, Nunjucks and Jinja2 share these template delimiters. Mask comments first
   // as a whole; expression and statement delimiters inside quoted strings
-  // are literal text, not the end of the template block.
-  const openings = /\{[#%{]/g;
+  // are literal text, not the end of the template block. Liquid has no
+  // `{# #}` comments, so there `{#` is plain text.
+  const openings = hashComments ? /\{[#%{]/g : /\{[%{]/g;
   let masked = '';
   let cursor = 0;
   for (let opening = openings.exec(content); opening; opening = openings.exec(content)) {
@@ -371,17 +372,30 @@ function maskTwigLike(content: string): string {
   return masked + content.slice(cursor);
 }
 
-function extractTemplateClassSegments(content: string, framework: 'svelte' | 'astro' | 'erb' | 'hbs' | 'twig-like'): ClassSegment[] {
+function maskLiquid(content: string): string {
+  // A Liquid comment block can hold any markup, so it is masked as a whole
+  // before the `{{ }}` and `{% %}` delimiters, which Liquid shares with Twig.
+  const comments = content.replace(
+    /\{%-?\s*comment\s*-?%\}[\s\S]*?(?:\{%-?\s*endcomment\s*-?%\}|$)/g,
+    (block) => '\0'.repeat(block.length)
+  );
+  return maskTwigLike(comments, false);
+}
+
+function extractTemplateClassSegments(content: string, framework: 'svelte' | 'astro' | 'erb' | 'hbs' | 'twig-like' | 'liquid'): ClassSegment[] {
   const segments: ClassSegment[] = [];
   const template = framework === 'astro' ? maskAstroFrontmatter(content)
     : framework === 'erb' ? maskErbCode(content)
     : framework === 'hbs' ? maskHandlebars(content)
-    : framework === 'twig-like' ? maskTwigLike(content) : content;
+    : framework === 'twig-like' ? maskTwigLike(content)
+    : framework === 'liquid' ? maskLiquid(content) : content;
   const markup = template.replace(
     /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
     (block) => ' '.repeat(block.length)
   );
-  const masked = framework === 'erb' || framework === 'hbs' || framework === 'twig-like' ? markup : maskTemplateExpressions(markup, framework);
+  const masked = framework === 'erb' || framework === 'hbs' || framework === 'twig-like' || framework === 'liquid'
+    ? markup
+    : maskTemplateExpressions(markup, framework);
   const tags = /<[A-Za-z][\w:.-]*(?:[^>"']|"[^"]*"|'[^']*')*>/g;
   for (const tag of masked.matchAll(tags)) {
     // Consume unrelated attributes and spread expressions as a whole.
@@ -399,8 +413,8 @@ function extractTemplateClassSegments(content: string, framework: 'svelte' | 'as
       } else if (name === 'class') {
         const value = attr[3] ?? attr[4] ?? attr[5];
         if (value === undefined) continue;
-        if ((framework === 'hbs' || framework === 'twig-like') && value.includes('\0')) continue;
-        // Astro, ERB, Handlebars, Twig, Nunjucks and Jinja2 only support quoted class attributes here;
+        if ((framework === 'hbs' || framework === 'twig-like' || framework === 'liquid') && value.includes('\0')) continue;
+        // Astro, ERB, Handlebars, Twig, Nunjucks, Jinja2 and Liquid only support quoted class attributes here;
         // Svelte also checks unquoted values.
         if (framework === 'svelte' ? value.includes('{') : !attr[2]) continue;
         const offset = attrOffset + attr[0].length - value.length - (attr[2] ? 1 : 0);
@@ -482,7 +496,9 @@ export function checkLogicalTailwind(
             ? extractTemplateClassSegments(content, 'hbs')
             : /\.(?:twig|njk|jinja|j2)$/.test(lower)
               ? extractTemplateClassSegments(content, 'twig-like')
-              : extractClassSegments(content);
+              : lower.endsWith('.liquid')
+                ? extractTemplateClassSegments(content, 'liquid')
+                : extractClassSegments(content);
 
   for (const seg of segments) {
     const segmentTokens = new Set(seg.value.match(/\S+/g) ?? []);
