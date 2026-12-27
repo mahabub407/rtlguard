@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.13.0 — 2026-12-27
+
+- Scan ASP.NET Razor static `class` attributes in `.cshtml` templates for physical Tailwind utilities (report-only); Razor comments/expressions are masked and dynamic class attributes are skipped. Thanks @9jaDevo for this contribution in PR #31, closing #30!
+
 ## v1.12.0 — 2026-12-26
 
 - Scan EJS static `class` attributes in `.ejs` templates for physical Tailwind utilities (report-only). Thanks @mahabub407 for this contribution in PR #25, closing #24!
