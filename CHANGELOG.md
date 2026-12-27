@@ -1,5 +1,10 @@
 # Changelog
 
+
+## v1.14.0 — 2026-12-27
+
+- Scan Mustache static `class` attributes in `.mustache` templates for physical Tailwind utilities (report-only). Thanks @SaltGardenia for this contribution in PR #32!
+
 ## v1.13.0 — 2026-12-27
 
 - Scan ASP.NET Razor static `class` attributes in `.cshtml` templates for physical Tailwind utilities (report-only); Razor comments/expressions are masked and dynamic class attributes are skipped. Thanks @9jaDevo for this contribution in PR #31, closing #30!
