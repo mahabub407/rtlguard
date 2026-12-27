@@ -264,6 +264,30 @@ describe('scanner integration', () => {
     }
   );
 
+
+  it('discovers Razor views, reports static classes and leaves source unchanged', () => {
+    const root = makeTempDir('rtlguard-razor-');
+    mkdirSync(join(root, 'Views/Home'), { recursive: true });
+    const file = 'Views/Home/Index.cshtml';
+    const line = '<div class="ml-4 text-left">@Model.Name</div>';
+    const template = [
+      '@model ExampleModel',
+      line,
+      '<div class="pr-8 @Model.CssClass" />',
+      '<div class="@(Model.Active ? "ml-2" : "pr-4")" />',
+      '<div class="ms-4 text-start" />',
+    ].join('\r\n');
+    const path = join(root, file);
+    writeFileSync(path, template, 'utf8');
+    const result = scanProject({ rootDir: root });
+    expect(result.filesScanned).toBe(1);
+    expect(result.diagnostics.map((d) => [d.file, d.line, d.column, d.suggestion])).toEqual([
+      [file, 2, line.indexOf('ml-4') + 1, 'Replace "ml-4" with logical utility "ms-4".'],
+      [file, 2, line.indexOf('text-left') + 1, 'Replace "text-left" with logical utility "text-start".'],
+    ]);
+    expect(readFileSync(path, 'utf8')).toBe(template);
+  });
+
   it('reads <%% in an EJS template as literal text', () => {
     const root = makeTempDir('rtlguard-ejs-literal-');
     const line = '<p>Write <%% to print a tag</p><div class="pl-2" />';

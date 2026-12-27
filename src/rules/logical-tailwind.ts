@@ -389,19 +389,102 @@ function maskLiquid(content: string): string {
   return maskTwigLike(comments, false);
 }
 
-function extractTemplateClassSegments(content: string, framework: 'svelte' | 'astro' | 'erb' | 'ejs' | 'hbs' | 'twig-like' | 'liquid'): ClassSegment[] {
+// Find the end of a balanced Razor expression or code block. C# strings
+// and comments can contain delimiters and markup-like text.
+function skipRazorGroup(content: string, start: number): number {
+  const matching: Record<string, string> = { '(': ')', '[': ']', '{': '}' };
+  const closing = [matching[content[start] ?? '']];
+  let quote = '';
+  let verbatim = false;
+  for (let i = start + 1; i < content.length; i++) {
+    const c = content[i] ?? '';
+    if (quote) {
+      if (verbatim && c === quote && content[i + 1] === quote) i++;
+      else if (!verbatim && c === '\\') i++;
+      else if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") {
+      quote = c;
+      verbatim = c === '"' && (content[i - 1] === '@' || content.slice(i - 2, i) === '@$');
+    } else if (content.startsWith('//', i)) {
+      const end = content.indexOf('\n', i + 2);
+      if (end === -1) return content.length;
+      i = end;
+    } else if (content.startsWith('/*', i)) {
+      const end = content.indexOf('*/', i + 2);
+      if (end === -1) return content.length;
+      i = end + 1;
+    } else if (matching[c]) {
+      closing.push(matching[c]);
+    } else if (c === closing[closing.length - 1]) {
+      closing.pop();
+      if (closing.length === 0) return i + 1;
+    }
+  }
+  return content.length;
+}
+
+function maskRazor(content: string): string {
+  // Mask Razor code with non-whitespace markers before extracting tags.
+  // This preserves offsets and skips class attributes containing expressions.
+  let masked = '';
+  let cursor = 0;
+  for (let start = content.indexOf('@'); start !== -1; start = content.indexOf('@', start + 1)) {
+    const next = content[start + 1];
+    if (next === '@') {
+      start++; // literal @@, not a Razor transition
+      continue;
+    }
+    let end: number;
+    if (next === '*') {
+      const close = content.indexOf('*@', start + 2);
+      end = close === -1 ? content.length : close + 2;
+    } else if (next === '(' || next === '{') {
+      end = skipRazorGroup(content, start + 1);
+    } else {
+      const identifier = /^[A-Za-z_]\w*/.exec(content.slice(start + 1));
+      if (!identifier) continue;
+      end = start + 1 + identifier[0].length;
+      // Directives with C# blocks contain code, not static HTML attributes.
+      const block = /^(?:functions|code)$/.test(identifier[0]) && /^\s*\{/.exec(content.slice(end));
+      if (block) {
+        end = skipRazorGroup(content, end + block[0].length - 1);
+      } else {
+        // Control headers may contain C# strings, but their bodies may be HTML.
+        const header = /^(?:if|foreach|for|while|switch|using|lock)$/.test(identifier[0]) &&
+          /^\s+\(/.exec(content.slice(end));
+        if (header) end = skipRazorGroup(content, end + header[0].length - 1);
+        // Implicit expressions can contain member access, call arguments and
+        // indexers. Stop at plain whitespace so markup outside them is kept.
+        while (end < content.length) {
+          const member = /^(?:\?\.|\.)[A-Za-z_]\w*/.exec(content.slice(end));
+          if (member) end += member[0].length;
+          else if (content[end] === '(' || content[end] === '[') end = skipRazorGroup(content, end);
+          else if (content.startsWith('?[', end)) end = skipRazorGroup(content, end + 1);
+          else break;
+        }
+      }
+    }
+    masked += content.slice(cursor, start) + '\0'.repeat(end - start);
+    cursor = end;
+    start = end - 1;
+  }
+  return masked + content.slice(cursor);
+}
+
+function extractTemplateClassSegments(content: string, framework: 'svelte' | 'astro' | 'erb' | 'ejs' | 'hbs' | 'twig-like' | 'liquid' | 'razor'): ClassSegment[] {
   const segments: ClassSegment[] = [];
   const template = framework === 'astro' ? maskAstroFrontmatter(content)
     : framework === 'erb' ? maskErbCode(content)
     : framework === 'ejs' ? maskEjs(content)
     : framework === 'hbs' ? maskHandlebars(content)
     : framework === 'twig-like' ? maskTwigLike(content)
-    : framework === 'liquid' ? maskLiquid(content) : content;
+    : framework === 'liquid' ? maskLiquid(content)
+    : framework === 'razor' ? maskRazor(content) : content;
   const markup = template.replace(
     /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
     (block) => ' '.repeat(block.length)
   );
-  const masked = framework === 'erb' || framework === 'ejs' || framework === 'hbs' || framework === 'twig-like' || framework === 'liquid'
+  const masked = framework === 'erb' || framework === 'ejs' || framework === 'hbs' || framework === 'twig-like' || framework === 'liquid' || framework === 'razor'
     ? markup
     : maskTemplateExpressions(markup, framework);
   const tags = /<[A-Za-z][\w:.-]*(?:[^>"']|"[^"]*"|'[^']*')*>/g;
@@ -421,8 +504,8 @@ function extractTemplateClassSegments(content: string, framework: 'svelte' | 'as
       } else if (name === 'class') {
         const value = attr[3] ?? attr[4] ?? attr[5];
         if (value === undefined) continue;
-        if ((framework === 'ejs' || framework === 'hbs' || framework === 'twig-like' || framework === 'liquid') && value.includes('\0')) continue;
-        // Astro, ERB, EJS, Handlebars, Twig, Nunjucks, Jinja2 and Liquid only support quoted class attributes here;
+        if ((framework === 'ejs' || framework === 'hbs' || framework === 'twig-like' || framework === 'liquid' || framework === 'razor') && value.includes('\0')) continue;
+        // Astro, ERB, EJS, Handlebars, Twig, Nunjucks, Jinja2, Liquid and Razor only support quoted class attributes here;
         // Svelte also checks unquoted values.
         if (framework === 'svelte' ? value.includes('{') : !attr[2]) continue;
         const offset = attrOffset + attr[0].length - value.length - (attr[2] ? 1 : 0);
@@ -508,7 +591,9 @@ export function checkLogicalTailwind(
                 ? extractTemplateClassSegments(content, 'twig-like')
                 : lower.endsWith('.liquid')
                   ? extractTemplateClassSegments(content, 'liquid')
-                  : extractClassSegments(content);
+                  : lower.endsWith('.cshtml')
+                    ? extractTemplateClassSegments(content, 'razor')
+                    : extractClassSegments(content);
 
   for (const seg of segments) {
     const segmentTokens = new Set(seg.value.match(/\S+/g) ?? []);

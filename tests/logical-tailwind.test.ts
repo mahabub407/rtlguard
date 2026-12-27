@@ -394,4 +394,55 @@ export function Card() {
     ]);
   });
 
+  it('reports only fully static Razor classes at their original locations', () => {
+    const lines = [
+      '@model ExampleModel',
+      '@* <div class="ml-8" /> *@',
+      '@if (Model.Name == "<div class=\\"ml-9\\" />") {',
+      '  <div class="ml-4 text-left" title="@Model.Title">@Model.Name</div>',
+      "  <span title='@(Model.Name + \" > \")' class='pr-2 border-l' />",
+      '  <div class="ml-3 @Model.CssClass" />',
+      '  <div class="@(Model.Active ? "pl-3" : "pr-4")" />',
+      '  <div class="ml-@Model.Space" />',
+      '  <div class="@(Model.Choose("text-right", (1 + 2).ToString()))" />',
+      '  <div class="ms-2 ps-3 rtl:ml-4 text-start" />',
+      '  <div class="rounded-tr-lg right-0" />',
+      '}',
+    ];
+    const path = 'Views/Index.CSHTML';
+    const expected = [
+      [4, 'ml-4', 'ms-4'], [4, 'text-left', 'text-start'],
+      [5, 'pr-2', 'pe-2'], [5, 'border-l', 'border-s'],
+      [11, 'rounded-tr-lg', 'rounded-se-lg'], [11, 'right-0', 'end-0'],
+    ] as const;
+    expect(scanContent(path, lines.join('\r\n')).map((d) =>
+      [d.file, d.line, d.column, d.snippet, d.suggestion])).toEqual(
+      expected.map(([line, token, logical]) => [
+        path, line, lines[line - 1]!.indexOf(token) + 1, lines[line - 1]!.trim(),
+        'Replace "' + token + '" with logical utility "' + logical + '".',
+      ])
+    );
+  });
+
+  it('ignores Razor comments, expressions, code blocks and unrelated markup', () => {
+    const template = [
+      '@* Multi-line comment <div class="ml-1" />',
+      '   <div class="pr-2" /> *@',
+      '@("<div class=\\"ml-2\\" />")',
+      '@{ var markup = "<div class=\\"pl-3\\" />"; }',
+      '<!-- <div class="mr-3" /> -->',
+      '<script>const example = \'<div class="mr-9" />\';</script>',
+      '<style>/* <div class="pr-9" /> */</style>',
+      '<div data-class="ml-8" title=\'class="mr-8"\' className="pl-8" class="ms-4" />',
+      '<div class="pr-4 @Model.GetClass("ml-3", Model.Items[0])" />',
+      '<div class="@Model.Items[0].CssClass" />',
+      '<div class="@Model?.CssClass" />',
+      '<div class="@Model.Items?[0].CssClass" />',
+      '@functions { string Markup() { return @"<div class=""mr-8"" />"; } }',
+      '<div class=ml-7 />',
+      '<div class="ms-4 text-start" />',
+    ].join('\n');
+    expect(scanContent('Views/partial.cshtml', template)).toEqual([]);
+  });
+
 });
