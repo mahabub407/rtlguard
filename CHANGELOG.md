@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.14.1 — 2026-12-28
+
+- Docs/metadata: expanded npm keywords and description, and added
+  Related packages cross-links for discoverability. No runtime changes.
+
 
 ## v1.14.0 — 2026-12-27
 
