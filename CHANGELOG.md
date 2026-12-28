@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.15.0 — 2026-12-29
+
+- Scan static Tailwind classes in Pug templates (`.pug`) for physical
+  utilities that should use logical properties (#33).
+
+- Locale flattening now keeps `__proto__` / `constructor` locale keys as
+  data (null-prototype result) instead of silently dropping them.
+- Dual ESM/CJS types in the `exports` map and `sideEffects: false`, so
+  CommonJS TypeScript consumers get CJS-flavored declarations and bundlers
+  can tree-shake safely.
+
 ## v1.14.1 — 2026-12-28
 
 - Docs/metadata: expanded npm keywords and description, and added
