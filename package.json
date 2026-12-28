@@ -15,7 +15,16 @@
     "ci",
     "linter",
     "sarif",
-    "typescript"
+    "typescript",
+    "tailwind",
+    "tailwindcss",
+    "github-actions",
+    "right-to-left",
+    "vue",
+    "nuxt",
+    "svelte",
+    "astro",
+    "arabic-ui"
   ],
   "homepage": "https://github.com/mohmad-dev/rtlguard",
   "repository": {
