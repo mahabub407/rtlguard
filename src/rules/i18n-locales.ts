@@ -9,7 +9,10 @@ export function flattenLocaleObject(
   obj: unknown,
   prefix = ''
 ): Record<string, string> {
-  const result: Record<string, string> = {};
+  // Null-prototype result: locale keys are untrusted input, and a key
+  // like "__proto__" must be kept as data instead of being swallowed by
+  // the Object.prototype setter.
+  const result: Record<string, string> = Object.create(null);
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
     return result;
   }

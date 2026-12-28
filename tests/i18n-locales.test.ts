@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { scanLocalePairs } from '../src/index.js';
+import { flattenLocaleObject } from '../src/rules/i18n-locales.js';
 
 describe('i18n locale pair checks', () => {
   it('detects missing keys, empty/TODO/untranslated values, and Next.js placeholder mismatches', () => {
@@ -104,5 +105,15 @@ describe('i18n locale pair checks', () => {
     ]);
 
     expect(diags).toEqual([]);
+  });
+});
+
+describe('flattenLocaleObject prototype-key safety', () => {
+  it('keeps __proto__/constructor locale keys as data', () => {
+    const flat = flattenLocaleObject(JSON.parse('{"__proto__":"x","constructor":"y","a":"z"}'));
+    expect(Object.hasOwn(flat, '__proto__')).toBe(true);
+    expect(flat['__proto__']).toBe('x');
+    expect(flat['constructor']).toBe('y');
+    expect(flat['missing']).toBeUndefined();
   });
 });
